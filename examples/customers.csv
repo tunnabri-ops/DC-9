@@ -1,0 +1,6 @@
+customer_id,name,email,city,signup_date
+1,Alice Rahman,alice@example.com,Dhaka,2026-01-04
+2,Bob Chen,bob@example.com,Singapore,2026-01-11
+3,Carmen Diaz,carmen@example.com,Madrid,2026-02-02
+4,David Okafor,david@example.com,Lagos,2026-02-19
+5,Emma Smith,emma@example.com,London,2026-03-01

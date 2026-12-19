@@ -1,0 +1,1 @@
+[{"amount":49.99,"customer_id":1,"order_id":101,"status":"paid"},{"amount":120.0,"customer_id":2,"order_id":102,"status":"paid"},{"amount":15.5,"customer_id":1,"order_id":103,"status":"refunded"},{"amount":89.0,"customer_id":4,"order_id":104,"status":"pending"}]
