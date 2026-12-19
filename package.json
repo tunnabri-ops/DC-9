@@ -1,0 +1,10 @@
+{
+  "name": "dc-9",
+  "version": "1.0.0",
+  "description": "Local-first data catalog for the files you already have: profile CSV, TSV, JSON and NDJSON, flag sensitive columns, score quality, suggest joins, export a data dictionary. No account, no network, zero dependencies.",
+  "license": "MIT",
+  "bin": { "dc9": "src/cli.js" },
+  "scripts": { "start": "node src/cli.js serve", "test": "node --test" },
+  "engines": { "node": ">=18" },
+  "keywords": ["data-catalog", "data-dictionary", "csv", "json", "profiling", "local-first", "mcp", "ai-agents", "zero-dependency"]
+}
