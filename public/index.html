@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DC-9 — local data catalog</title>
+<style>
+  :root { color-scheme: light dark; --line:#8884; --accent:#2563eb; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 24px 16px 64px; line-height: 1.5; }
+  h1 { margin-bottom: 4px; } .sub { opacity: .75; margin-top: 0; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center; }
+  #drop.over { border-color: var(--accent); }
+  textarea { width: 100%; min-height: 110px; box-sizing: border-box; font-family: ui-monospace, monospace; }
+  button, input[type=search] { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); }
+  button { background: var(--accent); color: #fff; border: 0; cursor: pointer; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid var(--line); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 28px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .flag { color: #dc2626; font-weight: 600; } .meta { opacity: .8; font-size: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0; }
+</style>
+</head>
+<body>
+<h1>DC-9</h1>
+<p class="sub">Local-first data catalog. Drop CSV, TSV, JSON or NDJSON files — profiling happens on this machine, nothing is uploaded anywhere.</p>
+
+<div id="drop">
+  <p><strong>Drop data files here</strong> or</p>
+  <input type="file" id="picker" multiple accept=".csv,.tsv,.txt,.json,.ndjson,.jsonl">
+</div>
+
+<p class="meta">…or paste CSV:</p>
+<textarea id="paste" placeholder="id,name,email&#10;1,Alice,alice@example.com"></textarea>
+<div class="row">
+  <button id="pasteBtn">Catalogue pasted CSV</button>
+  <button id="demoBtn" class="secondary">Load demo data</button>
+</div>
+
+<div id="tools" hidden>
+  <div class="row">
+    <input type="search" id="search" placeholder="Search tables, columns, values…" size="34">
+    <button id="dlJson" class="secondary">Download catalog.json</button>
+    <button id="dlMd" class="secondary">Download data dictionary (.md)</button>
+  </div>
+  <p id="summary" class="meta"></p>
+  <div id="results"></div>
+</div>
+<p id="error" class="flag"></p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let current = null;
+
+async function catalogue(files) {
+  $('error').textContent = '';
+  const res = await fetch('/api/catalog', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ files }),
+  });
+  const body = await res.json();
+  if (!res.ok) { $('error').textContent = body.error || 'failed'; return; }
+  current = body;
+  render(body.catalog, '');
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function render(catalog, query) {
+  $('tools').hidden = false;
+  $('summary').textContent =
+    catalog.totals.tables + ' table(s) · ' + catalog.totals.rows + ' rows · ' +
+    catalog.totals.columns + ' columns · average quality ' + catalog.totals.averageQuality + '/100' +
+    (catalog.totals.sensitiveColumns ? ' · ' + catalog.totals.sensitiveColumns + ' sensitive column(s)' : '');
+  const q = query.trim().toLowerCase();
+  let html = '';
+  for (const table of catalog.tables) {
+    const cols = table.columns.filter((c) => !q ||
+      table.name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) ||
+      c.type === q || c.topValues.some((t) => t.value.toLowerCase().includes(q)));
+    if (!cols.length) continue;
+    html += '<h2>' + esc(table.name) + '</h2><p class="meta">' + esc(table.source || '') +
+      ' · ' + table.rows + ' rows · quality ' + table.quality + '/100' +
+      (table.primaryKeyCandidates.length ? ' · key candidate: ' + esc(table.primaryKeyCandidates.join(', ')) : '') + '</p>';
+    html += '<table><tr><th>Column</th><th>Type</th><th>Nulls</th><th>Distinct</th><th>Range / top values</th><th>Flags</th></tr>';
+    for (const col of cols) {
+      const range = col.min !== undefined
+        ? col.min + ' – ' + col.max + ' (mean ' + col.mean + ')'
+        : col.topValues.map((t) => esc(t.value) + ' (' + t.count + ')').join(', ');
+      html += '<tr><td>' + esc(col.name) + '</td><td>' + col.type + '</td><td>' + col.nulls +
+        '</td><td>' + col.distinct + '</td><td>' + range + '</td><td class="flag">' +
+        esc(col.sensitive.join(', ')) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+  if (catalog.joins.length) {
+    html += '<h2>Suggested joins</h2><ul>' + catalog.joins.map((j) =>
+      '<li><code>' + esc(j.left) + ' = ' + esc(j.right) + '</code> (' + j.type + ', ' + j.confidence + ')</li>').join('') + '</ul>';
+  }
+  if (catalog.skipped.length) {
+    html += '<h2>Skipped</h2><ul>' + catalog.skipped.map((s) =>
+      '<li>' + esc(s.name) + ' — ' + esc(s.reason) + '</li>').join('') + '</ul>';
+  }
+  $('results').innerHTML = html || '<p>No matches.</p>';
+}
+
+async function readFiles(fileList) {
+  const files = [];
+  for (const file of fileList) files.push({ name: file.name, content: await file.text() });
+  if (files.length) catalogue(files);
+}
+
+$('picker').addEventListener('change', (e) => readFiles(e.target.files));
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault(); drop.classList.remove('over'); readFiles(e.dataTransfer.files);
+});
+$('pasteBtn').addEventListener('click', () => {
+  if ($('paste').value.trim()) catalogue([{ name: 'pasted.csv', content: $('paste').value }]);
+});
+$('demoBtn').addEventListener('click', () => catalogue([
+  { name: 'customers.csv', content: 'customer_id,name,email,city\n1,Alice,alice@example.com,Dhaka\n2,Bob,bob@example.com,Singapore\n3,Carmen,carmen@example.com,Madrid\n' },
+  { name: 'orders.json', content: '[{"order_id":101,"customer_id":1,"amount":49.99,"status":"paid"},{"order_id":102,"customer_id":2,"amount":120,"status":"paid"}]' },
+]));
+$('search').addEventListener('input', (e) => { if (current) render(current.catalog, e.target.value); });
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+$('dlJson').addEventListener('click', () =>
+  current && download('catalog.json', JSON.stringify(current.catalog, null, 2), 'application/json'));
+$('dlMd').addEventListener('click', () =>
+  current && download('data-dictionary.md', current.markdown, 'text/markdown'));
+</script>
+</body>
+</html>
